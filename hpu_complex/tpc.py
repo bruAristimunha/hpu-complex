@@ -138,7 +138,7 @@ def enable_tpc_magnitude():
          sources=[str(Path(__file__).parent / "cpp_ext" / "tpc_modulus.cpp")],
          is_python_module=False, verbose=False,
          extra_include_paths=[get_include_dir(), "/usr/include/habanalabs"],
-         extra_cflags=["-O2", *(["-DHPU_COMPLEX_LAZY"] if lazy else [])],
+         extra_cflags=["-O2"],
          extra_ldflags=[f"-L{get_lib_dir()}", f"-l{plugin}"])
     # Loading the bridge binding does not prove that the graph compiler saw the
     # TPC library at startup. Enable the public route only after a real launch.
