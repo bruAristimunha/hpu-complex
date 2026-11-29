@@ -7,6 +7,7 @@ the fused kernel via the dispatch mode, so calls must run inside
 hpu_complex.complex_mode() (or enable(enter_mode=True)). Everything
 else (and any failure) falls back to the GEMM extension path.
 """
+import functools
 import os
 from pathlib import Path
 
@@ -112,6 +113,7 @@ def enable_tpc_fft():
     return True
 
 
+@functools.lru_cache(maxsize=1)
 def enable_tpc_magnitude():
     """Use the Gaudi2 packed kernel for complex64 magnitude, sign and norms.
 
@@ -119,7 +121,7 @@ def enable_tpc_magnitude():
     on GC_KERNEL_PATH before the process starts. Works in eager, compiled and lazy
     mode with hpu_complex.enable().
     """
-    from . import _bridge_is_lazy
+    from . import _bridge_is_lazy, enable
     from habana_frameworks.torch.utils.lib_utils import get_include_dir, get_lib_dir
     from torch.utils.cpp_extension import load
 
@@ -129,8 +131,7 @@ def enable_tpc_magnitude():
                            "and include its path in GC_KERNEL_PATH before starting Python")
     if torch.hpu.get_device_name(0).upper() != "GAUDI2":
         raise RuntimeError("The TPC magnitude kernel requires Gaudi2")
-    if hasattr(torch.ops.hpu_complex, "packed_modulus"):
-        return True
+    enable()
     lazy = _bridge_is_lazy()
     plugin = "habana_pytorch_plugin" if lazy else "habana_pytorch2_plugin"
     load(name="hpu_complex_modulus_lazy" if lazy else "hpu_complex_modulus_eager",
@@ -139,4 +140,10 @@ def enable_tpc_magnitude():
          extra_include_paths=[get_include_dir(), "/usr/include/habanalabs"],
          extra_cflags=["-O2", *(["-DHPU_COMPLEX_LAZY"] if lazy else [])],
          extra_ldflags=[f"-L{get_lib_dir()}", f"-l{plugin}"])
+    # Loading the bridge binding does not prove that the graph compiler saw the
+    # TPC library at startup. Enable the public route only after a real launch.
+    probe = torch.ops.hpu_complex.packed_modulus(torch.tensor([3.0, 4.0], device="hpu"))
+    if probe.device.type != "hpu" or probe.item() != 5.0:
+        raise RuntimeError("The Gaudi2 TPC magnitude kernel failed its device check")
+    torch.ops.hpu_complex.set_tpc_magnitude(True)
     return True
