@@ -15,6 +15,7 @@ from habana_frameworks.torch.utils.internal import is_lazy  # noqa: E402
 import torch  # noqa: E402
 
 import hpu_complex as H  # noqa: E402
+from hpu_complex.tests.qr_checks import qr_factor_loss  # noqa: E402
 
 
 def _skip_if_lazy(name):
@@ -200,7 +201,7 @@ def test_complex_linalg_backward_on_hpu():
         ("eigh", lambda t: (lambda w, V: w.sum() + V.abs().sum())(*torch.linalg.eigh(t)), herm, 1e-4),
         ("svd", lambda t: (lambda U, S, Vh: U.abs().sum() + S.sum() + Vh.abs().sum())(
             *torch.linalg.svd(t, full_matrices=False)), rect, 1e-4),
-        ("qr", lambda t: (lambda Q, R: Q.real.sum() + R[:, :2].abs().sum())(*torch.linalg.qr(t)), rect, 1e-4),
+        ("qr", qr_factor_loss, rect, 1e-4),
         ("eig", lambda t: (lambda w, V: w.abs().sum() + V.abs().sum())(*torch.linalg.eig(t)), sq, 1e-4),
         ("matrix_exp", lambda t: torch.linalg.matrix_exp(t).real.sum() +
          torch.linalg.matrix_exp(t)[:, :2, :2].abs().sum(), sq, 1e-4),

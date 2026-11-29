@@ -12,6 +12,7 @@ import torch
 from torch._dynamo.utils import counters
 
 import hpu_complex
+from hpu_complex.tests.qr_checks import qr_factor_loss
 
 hpu = torch.device("hpu")
 hpu_complex.enable()
@@ -447,8 +448,7 @@ for label, loss_fn, mk in (
          *torch.linalg.svd(t, full_matrices=False)), mk_rect),
     ("linalg.qr (Q.abs + R.abs)",
      lambda t: (lambda Q, R: Q.abs().sum() + R.abs().sum())(*torch.linalg.qr(t)), mk_rect),
-    ("linalg.qr (Q.real + R[:, :2].abs)",
-     lambda t: (lambda Q, R: Q.real.sum() + R[:, :2].abs().sum())(*torch.linalg.qr(t)), mk_rect),
+    ("linalg.qr (Q times diagonal of R + sliced R.abs)", qr_factor_loss, mk_rect),
     ("linalg.eig (w.abs + V.abs)",
      lambda t: (lambda w, V: w.abs().sum() + V.abs().sum())(*torch.linalg.eig(t)), mk_sq),
     ("linalg.eig (w.real + gauge-inv V*V.conj)",
