@@ -4,6 +4,7 @@ python3 pu1_check.py
 """
 import io
 import math
+from pathlib import Path
 import sys
 import traceback
 
@@ -12,7 +13,10 @@ import torch
 from torch._dynamo.utils import counters
 
 import hpu_complex
-from hpu_complex.tests.qr_checks import qr_factor_loss
+
+# Standalone device checks run from a checkout alongside an installed wheel.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from qr_checks import qr_factor_loss  # noqa: E402
 
 hpu = torch.device("hpu")
 hpu_complex.enable()
@@ -872,7 +876,6 @@ check("H2D broadcast-smaller CPU->HPU copies", lambda: worst(
         (lambda b: (b.diagonal(-2, -1).copy_(sc_cplx), b)[1])(torch.zeros_like(z6))),
 ), 0)
 
-sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from green_ops_check import add_checks  # noqa: E402
 
 add_checks(check, err, grad_err, worst)
