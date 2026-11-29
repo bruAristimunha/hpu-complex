@@ -9,7 +9,7 @@
 // "Schema not found for node" in the bridge's eager graph builder.
 //
 // Entry points:
-//   HPU key (real HPU inputs): _fft_r2c, view_as_complex, view.dtype,
+//   HPU key (real HPU inputs): _fft_r2c, view_as_complex,
 //     complex, and _neg_view (reached only from complex code: the imaginary
 //     part of a conjugate view).
 //   BackendSelect (every factory passes it before a backend is chosen):
@@ -1047,18 +1047,6 @@ at::Tensor view_as_complex_hpu(const at::Tensor& self) {
   auto v = at::native::view_as_complex(self);
   TORCH_CHECK(self.scalar_type() == at::kFloat, "hpu_complex: view_as_complex on HPU supports float32 (complex64) "
               "only, got ", self.scalar_type());
-  return complex_of(self, v.sizes(), v.strides(), v.storage_offset());
-}
-
-// x.view(torch.complex64) of a real HPU tensor: torch's view_dtype (CompositeExplicitAutograd) would keep the HPU
-// keys on a complex dtype, a tensor no kernel here sees ("Complex datatype is not supported on HPU device" at its
-// first op). Its layout, checked by torch, is tagged instead; real-to-real views are torch's.
-at::Tensor view_dtype_hpu(const at::Tensor& self, at::ScalarType dtype) {
-  if (!c10::isComplexType(dtype) || self.is_complex()) {
-    return at::native::view_dtype(self, dtype);
-  }
-  TORCH_CHECK(dtype == at::kComplexFloat, "hpu_complex: complex64 only on HPU, got ", dtype);
-  auto v = at::native::view_dtype(self, dtype);
   return complex_of(self, v.sizes(), v.strides(), v.storage_offset());
 }
 
@@ -2196,6 +2184,17 @@ void complex_scalar_autograd_hpu(const c10::OperatorHandle& op, DispatchKeySet k
 // AutogradHPU kernel above already promoted arrives here with a complex operand and passes through.
 DispatchKeySet after_backend_select(DispatchKeySet ks) {
   return ks & DispatchKeySet(DispatchKeySet::FULL_AFTER, DispatchKey::BackendSelect);
+}
+
+// Tag a plain real HPU tensor viewed as complex64. Plain real-to-real views
+// need Habana's own implementation to retain their lazy graph and storage.
+at::Tensor view_dtype_backend_select(DispatchKeySet ks, const at::Tensor& self, at::ScalarType dtype) {
+  if (!self.is_hpu() || tagged(self) || self.is_complex() || !c10::isComplexType(dtype)) {
+    return at::_ops::view_dtype::redispatch(after_backend_select(ks), self, dtype);
+  }
+  TORCH_CHECK(dtype == at::kComplexFloat, "hpu_complex: complex64 only on HPU, got ", dtype);
+  auto v = at::native::view_dtype(self, dtype);
+  return complex_of(self, v.sizes(), v.strides(), v.storage_offset());
 }
 
 void complex_scalar_backend_select(const c10::OperatorHandle& op, DispatchKeySet ks, torch::jit::Stack* stack) {
@@ -3574,6 +3573,7 @@ TORCH_LIBRARY_IMPL(aten, AutogradHPU, m) {
 }
 
 TORCH_LIBRARY_IMPL(aten, BackendSelect, m) {
+  m.impl("view.dtype", &view_dtype_backend_select);
   // the calls that skip AutogradHPU (torch.inference_mode, inference tensors); the hot overloads unboxed first
 #define HPU_COMPLEX_BS(op, written, name) m.impl(name, TORCH_FN((BackendSelectFast<at::_ops::op, written>::call)))
   HPU_COMPLEX_BS(mul_Tensor, -1, "mul.Tensor");
@@ -3617,7 +3617,6 @@ TORCH_LIBRARY_IMPL(aten, HPU, m) {
   // Real HPU inputs only: these produce the tagged complex tensors.
   m.impl("_fft_r2c", &fft_r2c_hpu);
   m.impl("view_as_complex", &view_as_complex_hpu);
-  m.impl("view.dtype", &view_dtype_hpu);  // real -> complex64 views get the complex key
   m.impl("complex", &complex_hpu);
   m.impl("_neg_view", &neg_view_hpu);  // reached only from complex code (imag of a conjugate view)
 }

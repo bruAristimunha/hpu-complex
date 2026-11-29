@@ -94,6 +94,18 @@ def test_compile_attempt():
     print(f"compile via core ops: OK {tuple(y.shape)} {y.device}")
 
 
+def test_plain_dtype_view_preserves_bits_and_writes():
+    H.enable()
+    words = torch.tensor([0x3f800000, 1, 0x00800000, 0x7f7fffff, -2147483648], dtype=torch.int32)
+    data = words.view(torch.float32).to("hpu")
+    read = data.view(torch.int32)
+    torch.testing.assert_close(read.bitwise_and(0x7fffffff).cpu(), words.bitwise_and(0x7fffffff), rtol=0, atol=0)
+    read[1:3].fill_(0x40000000)
+    expected = words.clone()
+    expected[1:3].fill_(0x40000000)
+    assert torch.equal(data.cpu().view(torch.int32), expected)
+
+
 def _max_err(a, b):
     a, b = a.detach().cpu(), b.detach().cpu()
     if a.is_complex():
