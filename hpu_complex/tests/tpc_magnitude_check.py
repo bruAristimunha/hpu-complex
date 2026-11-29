@@ -40,6 +40,16 @@ def main():
                            (cpu.view(9, 9).T, hpu.view(9, 9).T)]:
         check(run, source, target)
 
+    # The first two pairs fall on opposite sides of a midpoint that rounds to
+    # an exact tie in binary64. The last two are exact ties rounding down and up.
+    pair_words = torch.tensor([[0x355362bb, 0x2f68a030], [0x22a281b8, 0x1ccbf70a],
+                               [0x77f8f0bb, 0x77a5ef54], [0x5c54d489, 0x5c24727c]], dtype=torch.int32)
+    expected_words = torch.tensor([0x355362bb, 0x22a281b9, 0x78159666, 0x5c867ae8], dtype=torch.int32)
+    midpoint_values = torch.view_as_complex(pair_words.view(torch.float32).to("hpu"))
+    actual = run(midpoint_values)
+    htcore.mark_step()
+    assert torch.equal(actual.cpu().view(torch.int32), expected_words)
+
     generator = torch.Generator().manual_seed(311)
     pair = torch.randn(2, 3, 4, 5, 6, 2, generator=generator)
     cpu = torch.view_as_complex(pair)

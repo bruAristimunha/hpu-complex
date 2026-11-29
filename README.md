@@ -178,7 +178,7 @@ hpu_complex.enable()
 enable_tpc_magnitude()
 ```
 
-The helper works in eager and lazy mode and with `torch.compile(backend="hpu_backend")`. Complex sign and vector-norm operations use the same magnitude internally.
+The helper works in eager and lazy mode and with `torch.compile(backend="hpu_backend")`. Lazy execution submits the pending input graph before the kernel reads it. Complex sign and the vector-norm orders that use elementwise magnitudes share this kernel. Complex sign and the `abs` gradient still use the bridge's FP32 division, including its behavior on subnormal values.
 
 ## Verified on Gaudi2 (habana 1.21.4 / torch 2.6.0)
 
