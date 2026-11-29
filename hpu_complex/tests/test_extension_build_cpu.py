@@ -45,10 +45,10 @@ def registered():
     return json.loads(lines[-1][len("TABLE"):])
 
 
-def test_real_to_complex_view_dtype_has_an_hpu_kernel(registered):
-    """x_hpu.view(torch.complex64) must reach the extension at the HPU key (else torch's composite keeps the HPU key
-    on a complex dtype: "Complex datatype is not supported on HPU device"); z.view(float) at PrivateUse1."""
-    assert "HPU" in registered["aten::view.dtype"]
+def test_real_to_complex_view_dtype_selects_before_the_backend(registered):
+    """Plain HPU dtype views use the bridge kernel. Complex views use the extension's dispatch keys."""
+    assert "BackendSelect" in registered["aten::view.dtype"]
+    assert "HPU" not in registered["aten::view.dtype"]
     assert "PrivateUse1" in registered["aten::view.dtype"]
 
 

@@ -34,14 +34,13 @@ torch.fft.rfft(v).abs().sum().backward()   # gradients work
 - Complex tensors are interleaved-float tensor views — the same
   representation CUDA and Apple MPS use internally — tagged with the
   `PrivateUse1` backend key. Only ops that touch a complex tensor reach
-  the extension's kernels; float HPU tensors keep the bridge's own. Float
-  code meets the extension only when it allocates: `empty` and
-  `empty_strided` check the dtype at `BackendSelect` and redispatch (no
-  eager tax, no float-op crashes).
-- Entry points from real HPU tensors use the `HPU` key: `_fft_r2c`,
-  `view_as_complex`, `torch.complex`, `x.view(torch.complex64)` (with torch's own layout
-  checks and messages) (and `_neg_view`, which only complex
-  code calls, for the imaginary part of a conjugate view). Every complex64
+  the extension's complex kernels. Float HPU arithmetic uses the installed
+  bridge. The extension checks the requested dtype at `BackendSelect` for
+  factories and `view(dtype)`, where it can tag a complex result.
+- The `HPU` key handles `_fft_r2c`, `view_as_complex`, `torch.complex`
+  and `_neg_view` for the imaginary part of a conjugate view.
+  `x.view(torch.complex64)` uses PyTorch's layout checks and preserves
+  the alias with the real tensor. Every complex64
   factory on the HPU allocates through `empty`/`empty_strided`, so all are
   caught at `BackendSelect`: `zeros`, `ones`, `full`, `randn`, `rand`,
   `scalar_tensor`, `*_like`, `new_*`, `.to(torch.complex64)`,
