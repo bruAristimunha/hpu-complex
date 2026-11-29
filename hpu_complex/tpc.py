@@ -7,6 +7,9 @@ the fused kernel via the dispatch mode, so calls must run inside
 hpu_complex.complex_mode() (or enable(enter_mode=True)). Everything
 else (and any failure) falls back to the GEMM extension path.
 """
+import os
+from pathlib import Path
+
 import torch
 
 _TWIDDLES = {}
@@ -106,4 +109,34 @@ def enable_tpc_fft():
 
     _mode.FFT_R2C_HOOK = _r2c_via_tpc
     _ENABLED = True
+    return True
+
+
+def enable_tpc_magnitude():
+    """Use the Gaudi2 packed kernel for complex64 magnitude, sign and norms.
+
+    Build the library with tpc_kernel/build.sh and include libhpu_complex_modulus.so
+    on GC_KERNEL_PATH before the process starts. Works in eager, compiled and lazy
+    mode with hpu_complex.enable().
+    """
+    from . import _bridge_is_lazy
+    from habana_frameworks.torch.utils.lib_utils import get_include_dir, get_lib_dir
+    from torch.utils.cpp_extension import load
+
+    if not any(Path(entry).name == "libhpu_complex_modulus.so" and Path(entry).is_file()
+               for entry in os.environ.get("GC_KERNEL_PATH", "").split(os.pathsep)):
+        raise RuntimeError("Build libhpu_complex_modulus.so with hpu_complex/tpc_kernel/build.sh "
+                           "and include its path in GC_KERNEL_PATH before starting Python")
+    if torch.hpu.get_device_name(0).upper() != "GAUDI2":
+        raise RuntimeError("The TPC magnitude kernel requires Gaudi2")
+    if hasattr(torch.ops.hpu_complex, "packed_modulus"):
+        return True
+    lazy = _bridge_is_lazy()
+    plugin = "habana_pytorch_plugin" if lazy else "habana_pytorch2_plugin"
+    load(name="hpu_complex_modulus_lazy" if lazy else "hpu_complex_modulus_eager",
+         sources=[str(Path(__file__).parent / "cpp_ext" / "tpc_modulus.cpp")],
+         is_python_module=False, verbose=False,
+         extra_include_paths=[get_include_dir(), "/usr/include/habanalabs"],
+         extra_cflags=["-O2", *(["-DHPU_COMPLEX_LAZY"] if lazy else [])],
+         extra_ldflags=[f"-L{get_lib_dir()}", f"-l{plugin}"])
     return True

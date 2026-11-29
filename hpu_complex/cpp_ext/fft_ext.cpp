@@ -1616,6 +1616,14 @@ at::Tensor modulus(const at::Tensor& pair, bool keepdim) {
   if (pair.numel() == 0) {
     return at::empty(out_sizes, pair.options());
   }
+  if (pair.is_hpu() && pair.scalar_type() == at::kFloat &&
+      pair.numel() <= std::numeric_limits<int>::max()) {
+    auto op = c10::Dispatcher::singleton().findSchema({"hpu_complex::packed_modulus", ""});
+    if (op) {
+      auto flat = dense_copy(pair).view({-1});
+      return op->typed<at::Tensor(const at::Tensor&)>().call(flat).view(out_sizes);
+    }
+  }
   // Habana falls back aten::where.self on rank >= 6 tensors: flatten [..., 2] pairs to 2-D {-1, 2}.
   const auto p = pair.dim() >= 6 ? dense_copy(pair).view({-1, 2}) : pair;
   auto mag = p.abs();

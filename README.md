@@ -160,6 +160,26 @@ torch.fft.rfft(v).abs().sum().backward()   # gradients work
   needs the kernel lib from `hpu_complex/tpc_kernel/build.sh` on
   `GC_KERNEL_PATH`). Correct, currently slower than the GEMM path.
 
+### Fused complex64 magnitude on Gaudi2
+
+The optional packed TPC kernel computes `abs` directly from the interleaved real and imaginary FP32 components. It preserves subnormal magnitudes, avoids intermediate overflow and rounds midpoint ties to even. Build the library with the Gaudi 1.21.4 compiler and put it on the kernel search path before starting Python.
+
+```sh
+bash hpu_complex/tpc_kernel/build.sh
+export GC_KERNEL_PATH="$PWD/hpu_complex/tpc_kernel/build/libhpu_complex_modulus.so:${GC_KERNEL_PATH:-/usr/lib/habanalabs/libtpc_kernels.so}"
+```
+
+```python
+import habana_frameworks.torch.core
+import hpu_complex
+from hpu_complex.tpc import enable_tpc_magnitude
+
+hpu_complex.enable()
+enable_tpc_magnitude()
+```
+
+The helper works in eager and lazy mode and with `torch.compile(backend="hpu_backend")`. Complex sign and vector-norm operations use the same magnitude internally.
+
 ## Verified on Gaudi2 (habana 1.21.4 / torch 2.6.0)
 
 `hpu_complex/tests/pu1_check.py` passes 212/212 checks against torch on the CPU. Errors are max abs unless noted:
