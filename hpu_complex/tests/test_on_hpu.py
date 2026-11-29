@@ -94,12 +94,25 @@ def test_compile_attempt():
     print(f"compile via core ops: OK {tuple(y.shape)} {y.device}")
 
 
-def test_plain_dtype_view_preserves_bits_and_writes():
+def test_plain_dtype_view_reads_bits_and_tracks_owner_writes():
     H.enable()
     words = torch.tensor([0x3f800000, 1, 0x00800000, 0x7f7fffff, -2147483648], dtype=torch.int32)
     data = words.view(torch.float32).to("hpu")
     read = data.view(torch.int32)
-    torch.testing.assert_close(read.bitwise_and(0x7fffffff).cpu(), words.bitwise_and(0x7fffffff), rtol=0, atol=0)
+    assert torch.equal(read.cpu(), words)
+
+    data.fill_(1.25)
+    assert torch.equal(read.cpu(), torch.full_like(words, 0x3fa00000))
+
+
+def test_plain_dtype_view_eager_bitwise_and_writes():
+    if _skip_if_lazy("bitwise operations and writes through real dtype views on SynapseAI 1.21.4"):
+        return
+    H.enable()
+    words = torch.tensor([0x3f800000, 1, 0x00800000, 0x7f7fffff, -2147483648], dtype=torch.int32)
+    data = words.view(torch.float32).to("hpu")
+    read = data.view(torch.int32)
+    assert torch.equal(read.bitwise_and(0x7fffffff).cpu(), words.bitwise_and(0x7fffffff))
     read[1:3].fill_(0x40000000)
     expected = words.clone()
     expected[1:3].fill_(0x40000000)

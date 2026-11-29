@@ -14,7 +14,7 @@
 //     part of a conjugate view).
 //   BackendSelect (every factory passes it before a backend is chosen):
 //     empty.memory_format / empty_strided / scalar_tensor with dtype
-//     complex64 or complex128 on hpu; complex-scalar arithmetic that skips
+//     complex64 or complex128 on hpu; a real tensor viewed as complex64; complex-scalar arithmetic that skips
 //     autograd; all other calls are redispatched as the generated kernel does.
 //     Habana registers no HPU kernel for the composite factories (zeros,
 //     ones, full, randn, scalar_tensor, *_like, new_*, _to_copy), so they
