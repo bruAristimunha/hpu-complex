@@ -1619,7 +1619,7 @@ at::Tensor modulus(const at::Tensor& pair, bool keepdim) {
   // Habana falls back aten::where.self on rank >= 6 tensors: flatten [..., 2] pairs to 2-D {-1, 2}.
   const auto p = pair.dim() >= 6 ? dense_copy(pair).view({-1, 2}) : pair;
   auto mag = p.abs();
-  auto m = std::get<0>(mag.max(-1, /*keepdim=*/true));
+  auto m = mag.amax({-1}, /*keepdim=*/true);
   auto scale = at::where(m > 0, m, at::ones_like(m));
   auto r = m * at::linalg_vector_norm(p / scale, 2, at::IntArrayRef{-1}, /*keepdim=*/true);
   const auto inf = std::numeric_limits<float>::infinity();
