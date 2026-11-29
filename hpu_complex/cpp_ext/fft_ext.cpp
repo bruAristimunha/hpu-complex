@@ -1591,6 +1591,8 @@ at::Tensor rsub_scalar_pu1(const at::Tensor& a, const at::Scalar& other, const a
   return sub_pu1(b, a, alpha);
 }
 
+std::atomic<bool> tpc_magnitude_enabled{false};
+
 // |z| = hypot(re, im), scaled by m = max(|re|, |im|) as C's hypot: Habana's own vector_norm and hypot square in float
 // (|3e19 + 3e19j| = inf, |1e-30| = 0 on Gaudi2, bridge 1.21.4, where torch gives 4.2e19 and 1e-30). m = 0 gives 0;
 // an infinite part gives inf even next to a NaN (hypot(inf, nan) = inf, as torch's abs).
@@ -1603,6 +1605,12 @@ at::Tensor modulus(const at::Tensor& pair, bool keepdim) {
   }
   if (pair.numel() == 0) {
     return at::empty(out_sizes, pair.options());
+  }
+  if (tpc_magnitude_enabled.load(std::memory_order_relaxed) && pair.is_hpu() &&
+      pair.scalar_type() == at::kFloat && pair.numel() <= std::numeric_limits<int>::max()) {
+    static const auto op = c10::Dispatcher::singleton()
+        .findSchemaOrThrow("hpu_complex::packed_modulus", "").typed<at::Tensor(const at::Tensor&)>();
+    return op.call(dense_copy(pair).view({-1})).view(out_sizes);
   }
   // Habana falls back aten::where.self on rank >= 6 tensors: flatten [..., 2] pairs to 2-D {-1, 2}.
   const auto p = pair.dim() >= 6 ? dense_copy(pair).view({-1, 2}) : pair;
@@ -3524,6 +3532,9 @@ at::Tensor& col2im_out_pu1(const at::Tensor& self, c10::IntArrayRef output_size,
 TORCH_LIBRARY(hpu_complex, m) {
   m.def("set_lazy_mode(bool enabled) -> ()");
   m.impl("set_lazy_mode", &set_lazy_mode);
+  m.def("set_tpc_magnitude(bool enabled) -> ()", [](bool enabled) {
+    tpc_magnitude_enabled.store(enabled, std::memory_order_relaxed);
+  });
   m.def("set_matmul_cpu_threshold(int macs) -> ()");
   m.impl("set_matmul_cpu_threshold", &set_matmul_cpu_threshold);
   m.def("host_deepcopy(Tensor self, Tensor? storage_of=None) -> Tensor", &host_deepcopy);
